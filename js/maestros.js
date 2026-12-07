@@ -189,7 +189,7 @@ const CAMPOS_PRODUCTO = [
   { k: 'precio_minorista', l: 'Precio minorista (venta)', t: 'num', dueno: 1, ayuda: 'Precio final que paga el cliente. Lo usan las listas Minorista y Público.' },
   { k: 'precio_por_minorista', l: 'Unidad de venta (catálogo minorista)', ph: 'Ej: Cajita x5u', ayuda: 'Se ve en la pestaña Minorista del catálogo así: “PRECIO: Cajita x5u”. Vacío = sale solo el precio.' },
   { k: 'precio_mayorista', l: 'Precio mayorista (venta)', t: 'num', dueno: 1, ayuda: 'Precio final que paga el cliente mayorista.' },
-  { k: 'precio_lista3', l: 'Precio lista 3 (venta)', t: 'num', dueno: 1, ayuda: 'Opcional, por si usan otra lista. Vacío = el producto no tiene precio en la Lista 3.' },
+  { k: 'precio_lista3', l: 'Precio especial (lista interna)', t: 'num', dueno: 1, ayuda: 'Opcional. Solo para la lista ESPECIAL de presupuestos y ventas; no se ve en la web. Vacío = con la lista ESPECIAL se usa el precio mayorista vigente.' },
   { k: 'costo', l: 'Costo del proveedor (uso interno)', t: 'num', dueno: 1, ayuda: 'No cambia los precios de venta: sirve para la ganancia y el valor del stock. Sin IVA si el producto tiene IVA 21 % o 10,5 %; con el IVA incluido si tiene IVA 0 %.' },
   { k: 'alicuota_iva_id', l: 'IVA', t: 'sel', op: OPC.alicuotas, vacio: false, def: 1 },
   { k: 'unidad_id', l: 'Unidad de venta', t: 'sel', op: OPC.unidades, vacio: false, def: 1 },
@@ -247,13 +247,13 @@ function fotosWidget(cont, urls) {
 PAGINAS.productos = async () => {
   pagina({ titulo: 'Productos y precios', icono: 'box-open', sub: 'Catálogo, stock y precios por lista',
     botones: btnExcel(`exportarExcel('g_prod','Lista de precios')`) + btnPdf(`exportarPdf('g_prod','Lista de precios','',true)`) + (ES_DUENO ? `<button class="btn btn-w" onclick="preciosCambiar()"><i class="fas fa-percent"></i> Cambiar precios</button><button class="btn btn-s" onclick="productosPlanilla()"><i class="fas fa-file-excel"></i> Planilla</button><button class="btn btn-s" onclick="stockControlMasivo()"><i class="fas fa-boxes-stacked"></i> Control de stock</button><button class="btn btn-s" onclick="ivaMasivo()"><i class="fas fa-receipt"></i> IVA</button>` + btnNuevo('productoEditar()') : '') + `<button class="btn btn-s" onclick="productoColumnas()"><i class="fas fa-table-columns"></i> Columnas</button>`,
-    cuerpo: `<div class="grid-4 mb3" id="prod_k"></div><div class="panel">${barraFiltros([{ k: 'texto', t: 'texto', ph: 'ID, código o nombre' }, { k: 'cat', t: 'sel', l: 'Categoría', op: OPC.categorias() }, { k: 'estado', t: 'sel', l: 'Estado', op: OPC.estado2, v: 'activo' }, { k: 'bajo', t: 'chk', l: 'Bajo mínimo' }, { k: 'sinstock', t: 'chk', l: 'Sin stock' }], productosPintar)}<div id="prod_g"></div></div>` });
+    cuerpo: `<div class="grid-4 mb3" id="prod_k"></div><div class="panel">${barraFiltros([{ k: 'texto', t: 'texto', ph: 'ID, código o nombre' }, { k: 'cat', t: 'sel', l: 'Categoría', op: OPC.categorias() }, { k: 'estado', t: 'sel', l: 'Estado', op: OPC.estado2, v: 'activo' }, { k: 'bajo', t: 'chk', l: 'Bajo mínimo' }, { k: 'sinstock', t: 'chk', l: 'Sin stock' }, { k: 'esp', t: 'sel', l: 'Precio especial', op: [['con', 'Con precio especial'], ['sin', 'Sin precio especial']] }], productosPintar)}<div id="prod_g"></div></div>` });
   PAG.prods = await rpc('abm_listar', { p_tabla: 'productos' }); productosPintar();
 };
 function productosPintar() {
   const f = leerFiltros(); const n = norm(f.texto || '');
-  const rows = PAG.prods.filter(p => (!f.cat || p.categoria_id === Number(f.cat)) && (!f.estado || p.estado === f.estado) && (!f.bajo || (p.controla_stock && p.stock <= p.stock_minimo && p.stock_minimo > 0)) && (!f.sinstock || (p.controla_stock && p.disponible <= 0)) && (!n || norm(p.codigo + ' ' + p.nombre).includes(n) || String(p.id) === n.trim()))
-    .map(p => ({ ...p, pub: p.precios?.PUBLICO?.final, may: p.precios?.MAYORISTA?.final, min: p.precios?.MINORISTA?.final, l3: p.precios?.LISTA3?.final }));
+  const rows = PAG.prods.filter(p => (!f.cat || p.categoria_id === Number(f.cat)) && (!f.estado || p.estado === f.estado) && (!f.bajo || (p.controla_stock && p.stock <= p.stock_minimo && p.stock_minimo > 0)) && (!f.sinstock || (p.controla_stock && p.disponible <= 0)) && (!f.esp || (f.esp === 'con') === (p.precio_lista3 != null && p.precio_lista3 !== '')) && (!n || norm(p.codigo + ' ' + p.nombre).includes(n) || String(p.id) === n.trim()))
+    .map(p => ({ ...p, pub: p.precios?.PUBLICO?.final, may: p.precios?.MAYORISTA?.final, min: p.precios?.MINORISTA?.final, l3: p.precio_lista3 == null || p.precio_lista3 === '' ? null : Number(p.precio_lista3) }));
   const act = PAG.prods.filter(p => p.estado === 'activo');
   $('prod_k').innerHTML = kpi('Productos activos', act.length) + kpi('Sin stock', act.filter(p => p.controla_stock && p.disponible <= 0).length, '', 'r') + kpi('Bajo mínimo', act.filter(p => p.controla_stock && p.stock_minimo > 0 && p.stock <= p.stock_minimo).length, '', 'w')
     + (ES_DUENO ? kpi('Stock valorizado (costo)', fmt(act.reduce((s, p) => s + Math.max(0, p.stock) * Number(p.costo_promedio || 0), 0)), '', 'b') : kpi('Sin precio minorista', act.filter(p => p.precio_minorista == null).length));
@@ -261,7 +261,7 @@ function productosPintar() {
     { t: 'Stock', k: 'stock', f: r => r.controla_stock ? `<span class="${r.stock <= 0 ? 'td' : r.stock <= r.stock_minimo ? 'tw2' : ''}">${fmtN(r.stock)}</span>` : '—', xf: r => r.controla_stock ? Number(r.stock) : '', cls: 'tr' },
     { t: 'Disponible', k: 'disponible', f: r => r.controla_stock ? fmtN(r.disponible) : '—', xf: r => r.controla_stock ? Number(r.disponible) : '', cls: 'tr' }];
   if (ES_DUENO) cols.push({ t: 'Costo (interno)', k: 'costo', f: 'm', cls: 'tr' });
-  cols.push({ t: 'Minorista', k: 'min', f: r => r.min == null ? '<span class="td">sin precio</span>' : fmt(r.min), xf: r => r.min ?? '', cls: 'tr' }, { t: 'Mayorista', k: 'may', f: r => r.may == null ? '<span class="td">sin precio</span>' : fmt(r.may), xf: r => r.may ?? '', cls: 'tr' }, { t: 'Lista 3', k: 'l3', f: r => r.l3 == null ? '—' : fmt(r.l3), xf: r => r.l3 ?? '', cls: 'tr' }, { t: 'Bulto', k: 'bulto', f: r => [Number(r.displays_por_bulto) >= 1 ? fmtN(r.displays_por_bulto) + ' disp.' : '', Number(r.bulto) >= 1 ? 'x' + fmtN(r.bulto) : ''].filter(Boolean).join(' · ') || '—', xf: r => [Number(r.displays_por_bulto) >= 1 ? r.displays_por_bulto + ' displays' : '', r.bulto ?? ''].filter(Boolean).join(' / '), cls: 'tr' }, { t: 'Display', k: 'display', f: r => r.display ? `<span class="ss" title="${esc(r.display)}">${esc(r.display.length > 28 ? r.display.slice(0, 27) + '…' : r.display)}</span>` : '—', xf: r => r.display || '' }, { t: 'Estado', k: 'estado', f: 'e' });
+  cols.push({ t: 'Minorista', k: 'min', f: r => r.min == null ? '<span class="td">sin precio</span>' : fmt(r.min), xf: r => r.min ?? '', cls: 'tr' }, { t: 'Mayorista', k: 'may', f: r => r.may == null ? '<span class="td">sin precio</span>' : fmt(r.may), xf: r => r.may ?? '', cls: 'tr' }, { t: 'Precio especial', k: 'l3', f: r => r.l3 == null ? '<span class="ss" title="Sin precio especial: con la lista ESPECIAL se usa el mayorista">—</span>' : fmt(r.l3), xf: r => r.l3 ?? '', cls: 'tr' }, { t: 'Bulto', k: 'bulto', f: r => [Number(r.displays_por_bulto) >= 1 ? fmtN(r.displays_por_bulto) + ' disp.' : '', Number(r.bulto) >= 1 ? 'x' + fmtN(r.bulto) : ''].filter(Boolean).join(' · ') || '—', xf: r => [Number(r.displays_por_bulto) >= 1 ? r.displays_por_bulto + ' displays' : '', r.bulto ?? ''].filter(Boolean).join(' / '), cls: 'tr' }, { t: 'Display', k: 'display', f: r => r.display ? `<span class="ss" title="${esc(r.display)}">${esc(r.display.length > 28 ? r.display.slice(0, 27) + '…' : r.display)}</span>` : '—', xf: r => r.display || '' }, { t: 'Estado', k: 'estado', f: 'e' });
   const ocultas = prodOcultas(); const vis = cols.filter(c => !ocultas.includes(c.t || 'Foto'));
   $('prod_g').innerHTML = grilla('g_prod', vis, rows, { claseFila: r => r.estado !== 'activo' ? 'anulado' : '',
     acciones: r => `<button class="btn btn-xs btn-s" title="Ver" onclick="productoVer(${r.id})"><i class="fas fa-eye"></i></button>` + (ES_DUENO ? `<button class="btn btn-xs btn-b" title="Editar en la grilla" onclick="productoLinea(${r.id}, this)"><i class="fas fa-pen"></i></button><button class="btn btn-xs ${r.estado === 'activo' ? 'btn-d' : 'btn-g'}" title="${r.estado === 'activo' ? 'Dar de baja' : 'Reactivar'}" onclick="productoEstado(${r.id})"><i class="fas fa-${r.estado === 'activo' ? 'ban' : 'rotate-left'}"></i></button>` : '') });
@@ -269,9 +269,9 @@ function productosPintar() {
 /* ---- Columnas visibles de la grilla de productos: cada uno tilda qué ver (queda guardado en esa computadora) ---- */
 const PROD_COLS_FIJAS = ['Código', 'Producto'];
 let PROD_OC_MEM = null;
-function prodOcultas() { if (PROD_OC_MEM) return PROD_OC_MEM; try { const v = JSON.parse(localStorage.getItem('pb_prod_ocultas')); if (Array.isArray(v)) return v; } catch (e) { } return ['Stock', 'Disponible', 'Lista 3']; }
+function prodOcultas() { if (PROD_OC_MEM) return PROD_OC_MEM; try { const v = JSON.parse(localStorage.getItem('pb_prod_ocultas')); if (Array.isArray(v)) return v; } catch (e) { } return ['Stock', 'Disponible']; }
 function productoColumnas() {
-  const todas = ['Foto', 'ID', 'Código', 'Producto', 'Categoría', 'Stock', 'Disponible'].concat(ES_DUENO ? ['Costo (interno)'] : []).concat(['Minorista', 'Mayorista', 'Lista 3', 'Bulto', 'Display', 'Estado']);
+  const todas = ['Foto', 'ID', 'Código', 'Producto', 'Categoría', 'Stock', 'Disponible'].concat(ES_DUENO ? ['Costo (interno)'] : []).concat(['Minorista', 'Mayorista', 'Precio especial', 'Bulto', 'Display', 'Estado']);
   const oc = prodOcultas();
   const o = showModal(modalHdr('Columnas a mostrar') + `<div class="mb2"><div class="ss mb2">Tildá lo que querés ver en la grilla. Queda guardado en esta computadora.</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 18px">${todas.map(t => `<label class="chk"><input type="checkbox" data-c="${esc(t)}" ${oc.includes(t) ? '' : 'checked'} ${PROD_COLS_FIJAS.includes(t) ? 'disabled' : ''}> ${esc(t)}</label>`).join('')}</div></div>
@@ -285,7 +285,7 @@ function productoColumnas() {
 }
 /* ---- Edición en la grilla: el lápiz abre la línea para cambiar precios, costo y bulto sin entrar a la ficha.
    Enter guarda y abre la línea siguiente · Esc cancela · ✓ guarda · la hoja abre la ficha completa ---- */
-const LIN_CAMPOS = [['costo', 'Costo (interno)'], ['precio_minorista', 'Minorista'], ['precio_mayorista', 'Mayorista'], ['precio_lista3', 'Lista 3'], ['bulto', 'Bulto'], ['display', 'Display']];
+const LIN_CAMPOS = [['costo', 'Costo (interno)'], ['precio_minorista', 'Minorista'], ['precio_mayorista', 'Mayorista'], ['precio_lista3', 'Precio especial'], ['bulto', 'Bulto'], ['display', 'Display']];
 function productoLinea(id, btn) {
   if (PAG.linTr && PAG.linTr.isConnected) productoLineaCancelar();
   const tr = btn.closest('tr'), r = PAG.prods.find(x => x.id === id); if (!tr || !r) return;
@@ -417,11 +417,11 @@ function ivaMasivo() {
 }
 
 /* ---------- Cambio de precios: masivo por % o importando una lista de costos (Excel) ---------- */
-const CAMPOS_PRECIO = [['precio_minorista', 'Precio minorista'], ['precio_mayorista', 'Precio mayorista'], ['precio_lista3', 'Precio lista 3'], ['costo', 'Costo (uso interno)']];
+const CAMPOS_PRECIO = [['precio_minorista', 'Precio minorista'], ['precio_mayorista', 'Precio mayorista'], ['precio_lista3', 'Precio especial'], ['costo', 'Costo (uso interno)']];
 function preciosCambiar() {
   const mid = 'pc' + uid();
   const o = showModal(modalHdr('Cambiar precios') + `<div class="mb2">
-    <div class="alert al-i">Los precios de venta se cargan en cada producto: <b>minorista</b>, <b>mayorista</b> y <b>lista 3</b> (precio final, el que paga el cliente). Acá los cambiás de a muchos. Para un solo producto, editalo con el lápiz. El costo es solo para uso interno: no cambia los precios.</div>
+    <div class="alert al-i">Los precios de venta se cargan en cada producto: <b>minorista</b>, <b>mayorista</b> y <b>especial</b> (precio final, el que paga el cliente). Acá los cambiás de a muchos. Para un solo producto, editalo con el lápiz. El costo es solo para uso interno: no cambia los precios.</div>
     <div class="flex gap2 mb3" id="${mid}_tabs"><button class="btn btn-p" data-t="pct"><i class="fas fa-percent"></i> Subir o bajar por %</button><button class="btn btn-s" data-t="xls"><i class="fas fa-file-excel"></i> Importar lista de precios (Excel)</button></div>
     <div id="${mid}_c"></div><div id="${mid}_r" class="mt3"></div></div>
     <div class="mf"><button class="btn btn-s" onclick="closeModal(this)">Cerrar</button></div>`, 'md-xl');
@@ -459,7 +459,7 @@ function preciosCambiar() {
   };
   const verXls = () => {
     $(mid + '_r').innerHTML = '';
-    $(mid + '_c').innerHTML = `<div class="ss mb2">El archivo tiene que tener una columna con el <b>código</b> y las de precios que quieras cambiar: <b>minorista</b>, <b>mayorista</b>, <b>lista 3</b> y/o <b>costo</b>. La primera fila son los títulos. Las celdas vacías no cambian nada. Los códigos que no existen se informan y no se dan de alta.</div>
+    $(mid + '_c').innerHTML = `<div class="ss mb2">El archivo tiene que tener una columna con el <b>código</b> y las de precios que quieras cambiar: <b>minorista</b>, <b>mayorista</b>, <b>especial</b> y/o <b>costo</b>. La primera fila son los títulos. Las celdas vacías no cambian nada. Los códigos que no existen se informan y no se dan de alta.</div>
       <input type="file" id="${mid}_f" accept=".xlsx,.xls,.csv" class="fi"><div id="${mid}_map" class="mt3"></div>`;
     $(mid + '_f').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
@@ -471,7 +471,7 @@ function preciosCambiar() {
       if (filas.length < 2) return toast('El archivo no tiene datos.', 'r');
       const tit = filas[0].map(c => String(c).trim());
       const busca = re => tit.findIndex(t => re.test(norm(t)));
-      const col = { codigo: Math.max(0, busca(/cod/)), precio_minorista: busca(/minor/), precio_mayorista: busca(/mayor/), precio_lista3: busca(/lista\s*3/), costo: busca(/costo/) };
+      const col = { codigo: Math.max(0, busca(/cod/)), precio_minorista: busca(/minor/), precio_mayorista: busca(/mayor/), precio_lista3: busca(/especial|lista\s*3/), costo: busca(/costo/) };
       const op = (sel, vacio) => (vacio ? `<option value="-1">(no viene)</option>` : '') + tit.map((t, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(t || 'Columna ' + (i + 1))}</option>`).join('');
       $(mid + '_map').innerHTML = `<div class="fr4" style="align-items:end"><div class="fg"><label class="fl">Código</label><select id="${mid}_k_codigo" class="fs">${op(col.codigo)}</select></div>
         ${CAMPOS_PRECIO.map(c => `<div class="fg"><label class="fl">${c[1]}</label><select id="${mid}_k_${c[0]}" class="fs">${op(col[c[0]], true)}</select></div>`).join('')}</div>
@@ -507,14 +507,14 @@ function preciosCambiar() {
 
 /* ---------- Planilla de productos: exportar con el ID interno, modificar en Excel y volver a subir ---------- */
 const PLANI_COLS = [['id', 'ID (no tocar)', /^id\b/], ['codigo', 'Código', /^cod/], ['nombre', 'Producto', /^(producto|nombre)/], ['categoria', 'Categoría', /^categ/],
-  ['costo', 'Costo (interno)', /^costo/], ['precio_minorista', 'Minorista', /minor/], ['precio_mayorista', 'Mayorista', /mayor/], ['precio_lista3', 'Lista 3', /lista\s*3/],
+  ['costo', 'Costo (interno)', /^costo/], ['precio_minorista', 'Minorista', /minor/], ['precio_mayorista', 'Mayorista', /mayor/], ['precio_lista3', 'Precio especial', /especial|lista\s*3/],
   ['bulto', 'Bulto', /^bulto/], ['display', 'Display', /^display/], ['estado', 'Estado', /^estado/]];
 function productosPlanillaBajar() {
   const rows = [...PAG.prods].sort((a, b) => a.nombre.localeCompare(b.nombre)).map(p => [p.id, p.codigo, p.nombre, p.categoria, p.costo == null ? '' : Number(p.costo),
     p.precio_minorista == null ? '' : Number(p.precio_minorista), p.precio_mayorista == null ? '' : Number(p.precio_mayorista), p.precio_lista3 == null ? '' : Number(p.precio_lista3),
     p.bulto || '', p.display || '', p.estado]);
   const ayuda = [['1. No borres ni cambies la columna "ID (no tocar)": con ese número el sistema encuentra cada producto.'],
-    ['2. Podés cambiar: Código, Producto, Categoría (escrita igual que en el sistema), Costo, Minorista, Mayorista, Lista 3, Bulto, Display y Estado (activo / inactivo).'],
+    ['2. Podés cambiar: Código, Producto, Categoría (escrita igual que en el sistema), Costo, Minorista, Mayorista, Precio especial (vacío = usa el mayorista), Bulto, Display y Estado (activo / inactivo).'],
     ['3. Precio vacío = el producto queda sin precio en esa lista. Costo vacío = no cambia. Bulto vacío = sin bulto.'],
     ['4. Podés borrar filas de productos que no querés tocar, o columnas enteras que no querés cambiar.'],
     ['5. No agregues productos nuevos acá: los nuevos se dan de alta con el botón Nuevo.'],
@@ -531,7 +531,7 @@ function productosPlanilla() {
       <input type="file" id="${mid}_f" accept=".xlsx,.xls,.csv" class="fi"></div></div>
     <div id="${mid}_r" class="mt3"></div></div><div class="mf"><button class="btn btn-s" onclick="closeModal(this)">Cerrar</button></div>`, 'md-xl');
   $(mid + '_baj').onclick = productosPlanillaBajar;
-  const NOM = { codigo: 'Código', nombre: 'Producto', categoria: 'Categoría', costo: 'Costo', precio_minorista: 'Minorista', precio_mayorista: 'Mayorista', precio_lista3: 'Lista 3', bulto: 'Bulto', display: 'Display', estado: 'Estado' };
+  const NOM = { codigo: 'Código', nombre: 'Producto', categoria: 'Categoría', costo: 'Costo', precio_minorista: 'Minorista', precio_mayorista: 'Mayorista', precio_lista3: 'Precio especial', bulto: 'Bulto', display: 'Display', estado: 'Estado' };
   const valTxt = (k, v) => v == null || v === '' ? '—' : ['costo', 'precio_minorista', 'precio_mayorista', 'precio_lista3'].includes(k) ? fmt(v) : esc(String(v));
   $(mid + '_f').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; $(mid + '_r').innerHTML = '';
@@ -569,10 +569,10 @@ function productosPlanilla() {
 PAGINAS.listas = async () => {
   pagina({ titulo: 'Listas de precios', icono: 'list-ol', sub: 'Cada lista toma el precio de venta cargado en el producto',
     botones: btnExcel(`exportarExcel('g_lis','Listas de precios')`) + btnPdf(`exportarPdf('g_lis','Listas de precios')`) + (ES_DUENO ? btnNuevo('listaEditar()') : ''),
-    cuerpo: `<div class="alert al-i">Las listas <b>Mayorista</b>, <b>Minorista</b> (y <b>Público</b>) y <b>Lista 3</b> toman el precio de venta que se carga en cada producto: precio mayorista, precio minorista y precio lista 3. Se cambian en la ficha del producto, con <b>Precios</b> acá, o de a muchos con <b>Cambiar precios</b> en Productos. El costo no cambia los precios. Las listas que crees nuevas se calculan con margen sobre el costo o desde otra lista.</div><div class="panel" id="lis_g"></div>` });
+    cuerpo: `<div class="alert al-i">Las listas <b>Mayorista</b>, <b>Minorista</b> (y <b>Público</b>) y <b>ESPECIAL</b> toman el precio de venta que se carga en cada producto: precio mayorista, precio minorista y precio especial (la lista ESPECIAL es interna: si el producto no tiene precio especial usa el mayorista vigente). Se cambian en la ficha del producto, con <b>Precios</b> acá, o de a muchos con <b>Cambiar precios</b> en Productos. El costo no cambia los precios. Las listas que crees nuevas se calculan con margen sobre el costo o desde otra lista.</div><div class="panel" id="lis_g"></div>` });
   PAG.listas = await rpc('listado_listas'); listasPintar();
 };
-const CAMPO_TXT = { precio_minorista: 'Precio minorista del producto', precio_mayorista: 'Precio mayorista del producto', precio_lista3: 'Precio lista 3 del producto' };
+const CAMPO_TXT = { precio_minorista: 'Precio minorista del producto', precio_mayorista: 'Precio mayorista del producto', precio_lista3: 'Precio especial del producto (si no tiene, toma el mayorista)' };
 function listasPintar() {
   $('lis_g').innerHTML = grilla('g_lis', [{ t: 'Código', k: 'codigo' }, { t: 'Nombre', k: 'nombre' }, { t: 'De dónde sale el precio', k: 'calc', f: r => r.campo_producto ? CAMPO_TXT[r.campo_producto] : r.lista_base_id ? `${esc(r.lista_base)} − ${fmtP(r.descuento_base_pct)}` : (ES_DUENO && r.margen != null ? 'Costo + ' + fmtP(r.margen) : 'Costo + margen'), xf: r => r.campo_producto ? CAMPO_TXT[r.campo_producto] : r.lista_base_id ? `${r.lista_base} - ${r.descuento_base_pct}%` : 'Costo + ' + (r.margen ?? '') + '%' }, ...(ES_DUENO ? [{ t: 'Vigente desde', k: 'margen_desde', f: r => r.lista_base_id ? '' : fmtDT(r.margen_desde), xf: r => r.lista_base_id ? '' : r.margen_desde }] : []), { t: 'Redondeo', k: 'redondeo', f: 'm', cls: 'tr' }, { t: 'Redondea final', k: 'redondeo_sobre_final', f: r => r.redondeo_sobre_final ? 'Sí' : 'No' }, { t: 'Productos con precio', k: 'productos_con_precio', f: 'n', cls: 'tr' }, { t: 'Estado', k: 'estado', f: 'e' }], PAG.listas,
     { acciones: r => ES_DUENO ? `${r.estado === 'activa' ? `<button class="btn btn-xs btn-g" title="Ver y editar precios" onclick="listaPrecios(${r.id})"><i class="fas fa-table-list"></i> Precios</button>` : ''}${r.campo_producto ? '' : `<button class="btn btn-xs btn-s" title="Historial de márgenes" onclick="listaHist(${r.id})"><i class="fas fa-clock-rotate-left"></i></button>`}<button class="btn btn-xs btn-b" title="Editar" onclick="listaEditar(${r.id})"><i class="fas fa-pen"></i></button>${['PUBLICO', 'MAYORISTA', 'MINORISTA'].includes(r.codigo) ? '' : `<button class="btn btn-xs ${r.estado === 'activa' ? 'btn-d' : 'btn-g'}" title="${r.estado === 'activa' ? 'Desactivar' : 'Reactivar'}" onclick="listaEstado(${r.id})"><i class="fas fa-${r.estado === 'activa' ? 'ban' : 'rotate-left'}"></i></button>`}` : '' });

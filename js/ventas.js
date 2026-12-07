@@ -47,11 +47,13 @@ async function editorRecargar() {
 function editorEditable() { const d = ED.det; if (!d) return true; return d.estado === 'borrador'; }
 const EST_PRE = { borrador: 'En carga', enviado: 'Pendiente', aceptado: 'Aceptado', rechazado: 'Rechazado', vencido: 'Vencido', anulado: 'Anulado' };
 function badgePre(e) { return badgeEstado(EST_PRE[e] || e); }
+// Listas que se eligen en presupuestos y ventas (ESPECIAL es interna: no se asigna a clientes ni se ve en la web)
+const LISTAS_VENTA = ['MINORISTA', 'MAYORISTA', 'ESPECIAL'];
 function editorPintarHdr() {
   const d = ED.det || {}; const esV = ED.modo === 'venta'; const ed = editorEditable();
   const bdg = e => esV ? badgeEstado(e) : badgePre(e);
   $('ed_est').innerHTML = d.numero ? `<b class="mono">${esc(d.numero)}</b>${d.version > 1 ? ` <span class="badge bw">versión ${d.version}</span>` : ''} ${bdg(d.estado)}` : (d.estado ? bdg(d.estado) : '<span class="badge bw">sin guardar</span>');
-  const listas = (M.listas || []).filter(l => LISTAS_ELEGIBLES.includes(l.codigo) || l.id === d.lista_id).map(l => `<option value="${l.id}" ${l.id === d.lista_id ? 'selected' : ''}>${esc(l.nombre)}</option>`).join('');
+  const listas = (M.listas || []).filter(l => LISTAS_VENTA.includes(l.codigo) || l.id === d.lista_id).sort((a, b) => LISTAS_VENTA.indexOf(a.codigo) - LISTAS_VENTA.indexOf(b.codigo)).map(l => `<option value="${l.id}" ${l.id === d.lista_id ? 'selected' : ''}>${esc(l.nombre)}</option>`).join('');
   $('ed_hdr').innerHTML = `<div class="fr4">
     <div class="fg" style="grid-column:span 2"><label class="fl req">Cliente</label><div class="flex gap2"><div id="ed_cli_w" class="f1"></div>${ed ? '<button class="btn btn-s" title="Nuevo cliente" onclick="editorClienteNuevo()"><i class="fas fa-user-plus"></i></button>' : ''}</div></div>
     <div class="fg"><label class="fl">Lista de precios</label><select id="ed_lista" class="fs" ${ed ? '' : 'disabled'}><option value="">La del cliente</option>${listas}</select></div>
@@ -83,6 +85,12 @@ function editorClienteNuevo() { clienteEditar(null, c => { $('ed_cli').fijar({ i
 async function editorGuardarHdr() {
   const cli = Number($('ed_cli').dataset.id || 0); if (!cli) return toast('Elegí el cliente.', 'r');
   const p = { id: ED.id, cliente_id: cli, lista_id: $('ed_lista').value ? Number($('ed_lista').value) : null, nota: val('ed_nota') || null };
+  const its = (ED.id && ED.det && ED.det.items) || [];
+  if (its.length && p.lista_id && p.lista_id !== ED.det.lista_id) {
+    const nl = ((M.listas || []).find(l => l.id === p.lista_id) || {}).nombre || 'la lista elegida';
+    const man = its.filter(i => i.precio_manual).length;
+    if (!await confirmar(`Vas a cambiar la lista a <b>${esc(nl)}</b>. Se recalculan los precios de ${its.length === 1 ? '<b>1</b> producto cargado' : '<b>' + its.length + '</b> productos cargados'} con esa lista.<br>Se mantienen las cantidades y los descuentos${man ? `, y ${man === 1 ? 'la línea' : 'las ' + man + ' líneas'} con precio cargado a mano no cambia${man === 1 ? '' : 'n'}` : ''}.<br>¿Continuar?`)) { $('ed_lista').value = ED.det.lista_id || ''; return; }
+  }
   if (ED.modo === 'venta') { p.condicion = $('ed_cond').value; p.recargo_neto = numIn('ed_rec') || 0; p.envio_neto = numIn('ed_env') || 0; p.factura_externa = val('ed_fact') || null; ED.id = await rpc('borrador_guardar', { p }); }
   else {
     const fe = $('ed_fecha') ? $('ed_fecha').value : '';
@@ -113,7 +121,7 @@ function editorPintarLineas() {
       <div><button class="btn btn-p" id="ed_add"><i class="fas fa-plus"></i> <span id="ed_add_t">Agregar</span></button></div></div>
       <div id="ed_prod_info" class="ss mb3"></div>` : '';
   $('ed_lin').innerHTML = ctrl + fila + grilla('g_ed', [{ t: 'Código', k: 'codigo' }, { t: 'Producto', k: 'producto', f: r => esc(r.producto) + (r.es_oferta ? ' <span class="badge br">Oferta</span>' : '') + (r.sin_oferta ? ' <span class="badge bw">sin oferta</span>' : '') + (r.display ? ` <small class="ss" style="white-space:nowrap">· Display ${esc(r.display)}</small>` : '') + (r.proveedor ? ` <small class="ss" style="white-space:nowrap">· ${esc(r.proveedor)}</small>` : ''), xf: r => r.producto + (r.display ? ' (Display ' + r.display + ')' : '') + (r.proveedor ? ' [' + r.proveedor + ']' : '') }, { t: 'Cant.', k: 'cantidad', f: 'n', cls: 'tr' },
-    { t: 'Precio unit. neto', k: 'precio_neto_unit', f: r => fmt(r.precio_neto_unit) + (r.precio_manual ? ' <span class="badge bw">especial</span>' : ''), cls: 'tr' },
+    { t: 'Precio unit. neto', k: 'precio_neto_unit', f: r => fmt(r.precio_neto_unit) + (r.precio_manual ? ' <span class="badge bw" title="Precio cargado a mano">manual</span>' : '') + (d.lista_codigo === 'ESPECIAL' && !r.precio_manual && r.precio_origen ? (r.precio_origen === 'ESPECIAL' ? ' <span class="badge bg" title="Precio especial del producto">especial</span>' : ' <span class="badge bb" title="El producto no tiene precio especial: usa el mayorista vigente">mayorista</span>') : ''), xf: r => Number(r.precio_neto_unit), cls: 'tr' },
     { t: 'Precio unit. final', k: 'pf', f: r => fmt(Number(r.precio_neto_unit) * (1 + Number(r.iva_pct) / 100)), cls: 'tr' },
     { t: 'Desc.', k: 'descuento_pct', f: r => Number(r.descuento_pct) ? fmtP(r.descuento_pct) : '', cls: 'tr' },
     { t: 'Desc. $', k: 'dpes', f: r => Number(r.descuento_pct) ? '- ' + fmt(Number(r.cantidad) * Number(r.precio_neto_unit) * Number(r.descuento_pct) / 100 * (1 + Number(r.iva_pct) / 100)) : '', cls: 'tr' },
@@ -321,7 +329,7 @@ async function pdfComprobante(id) {
   const d = await rpc('comprobante_detalle', { p_id: id }); const ri = false; // al cliente: siempre precio final, sin texto de IVA
   const doc = pdfDocumento({ titulo: d.tipo_nombre.toUpperCase(), numero: d.numero, fecha: fmtD(d.fecha), sub: 'Comprobante interno · no válido como factura',
     receptor: { titulo: 'Cliente', lineas: [d.cliente.nombre, d.cliente.documento, d.cliente.direccion, d.cliente.celular] },
-    extra: { titulo: 'Condiciones', lineas: [d.condicion === 'contado' ? 'Contado' : 'Cuenta corriente', 'Lista: ' + d.lista, d.origen ? 'Origen: ' + d.origen.numero : '', d.factura_externa ? 'Factura ARCA: ' + d.factura_externa : '', d.pedido ? 'Pedido: ' + d.pedido : '', d.presupuesto ? 'Presupuesto: ' + d.presupuesto : ''] },
+    extra: { titulo: 'Condiciones', lineas: [d.condicion === 'contado' ? 'Contado' : 'Cuenta corriente', d.lista && d.lista !== 'ESPECIAL' ? 'Lista: ' + d.lista : '', d.origen ? 'Origen: ' + d.origen.numero : '', d.factura_externa ? 'Factura ARCA: ' + d.factura_externa : '', d.pedido ? 'Pedido: ' + d.pedido : '', d.presupuesto ? 'Presupuesto: ' + d.presupuesto : ''] },
     ...pdfItems(d.items, ri),
     totales: d.tipo === 'VTA' && !ri ? totalesPdfOfertas(d, 'TOTAL DE LA VENTA') : comprobanteTotalesPdf(d, ri),
     notas: [d.motivo ? 'Motivo / nota: ' + d.motivo : '', d.tipo !== 'NC' && Number(d.saldo) > 0 ? 'Saldo pendiente: ' + fmt(d.saldo) : ''].filter(Boolean).join('\n') });
